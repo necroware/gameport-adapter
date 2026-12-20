@@ -25,6 +25,7 @@
 #include "Sidewinder.h"
 #include "TMDC.h"
 #include "ThrustMaster.h"
+#include "InterActPCPowerPadPro.h"
 
 static Joystick *createJoystick() {
 
@@ -57,6 +58,8 @@ static Joystick *createJoystick() {
       return new GrIP;
     case 0b1001:
       return new Logitech;
+    case 0b1101:
+      return new InterActPCPowerPadPro;
     case 0b1010:
       return new TMDC;
     default:
