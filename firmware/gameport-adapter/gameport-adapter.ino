@@ -25,6 +25,7 @@
 #include "Sidewinder.h"
 #include "TMDC.h"
 #include "ThrustMaster.h"
+#include "NE558.h"
 
 static Joystick *createJoystick() {
 
@@ -57,6 +58,8 @@ static Joystick *createJoystick() {
       return new GrIP;
     case 0b1001:
       return new Logitech;
+    case 0b1111:
+      return new NE558<2,2>;
     case 0b1010:
       return new TMDC;
     default:
