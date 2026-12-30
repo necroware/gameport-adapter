@@ -128,7 +128,7 @@ public:
     if (edge == Edge::rising) {
       return waitImpl(timeout, [](uint8_t, uint8_t b) { return b; });
     }
-    // edge == Edge::rising
+    // edge == Edge::any
     return waitImpl(timeout, [](uint8_t a, uint8_t b) { return a | b; });
   }
 
