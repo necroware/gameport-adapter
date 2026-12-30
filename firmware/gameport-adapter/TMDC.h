@@ -32,6 +32,12 @@
 ///   - GamePort pin 3 (Joy1-X):   trigger     — a pulse starts a 13-byte transmission
 ///
 /// Each byte is framed as: [start: data HIGH] [8 data bits, LSB first, LOW=1] [stop: data LOW]
+///
+/// Attack Throttle specifics (axis auto-calibration and hat thresholds)
+/// are based on hardware captures by dferyance in PR #16, which
+/// reverse-engineered the protocol with a logic analyzer. The former
+/// ThrustmasterAttackThrottle.h was unified into this generic TMDC driver,
+/// so the Attack Throttle is handled here instead of as a separate class.
 class TMDC : public Joystick {
 public:
   bool init() override {
@@ -41,6 +47,9 @@ public:
       delay(200);
 
     m_deviceType = static_cast<DeviceType>(data[BYTE_ID]);
+    if (m_deviceType == DeviceType::AttackThrottle) {
+      initAttackThrottleCalibration(data);
+    }
     return true;
   }
 
@@ -115,6 +124,47 @@ private:
 
   DeviceType m_deviceType{DeviceType::Uninitialized};
   State m_state{};
+
+  // Attack Throttle auto-calibration ranges, indexed by BYTE_A position.
+  // The throttle converts a plugged-in analog joystick's resistor
+  // positions to 8-bit ADC values, so a fixed 0-255 -> 0-1023 scaling
+  // would misplace the centre. Ranges widen as extremes are seen,
+  // like AnalogAxis for analog joysticks.
+  uint8_t m_axisMin[6]{};
+  uint8_t m_axisMax[6]{};
+  bool m_axisCalibrated{false};
+
+  /// Initializes Attack Throttle axis ranges from the first packet.
+  /// Centred axes start at first-value +/- 5; the throttle (byte 6)
+  /// does not auto-centre and has no centre detent, so it starts at
+  /// 126 +/- 75 (hardware-observed range ~200, narrowed for tolerance).
+  void initAttackThrottleCalibration(const uint8_t data[PACKET_LEN]) {
+    static constexpr uint8_t BYTE_A[6] = {0, 1, 3, 4, 6, 7};
+    for (uint8_t i = 0; i < 6; ++i) {
+      if (BYTE_A[i] == 4) {
+        continue; // byte 4 is the hat, not an axis
+      }
+      if (BYTE_A[i] == 6) {
+        m_axisMin[i] = 126 - 75;
+        m_axisMax[i] = 126 + 75;
+      } else {
+        const int v = data[BYTE_A[i]];
+        m_axisMin[i] = static_cast<uint8_t>(v > 5 ? v - 5 : 0);
+        m_axisMax[i] = static_cast<uint8_t>(v < 250 ? v + 5 : 255);
+      }
+    }
+    m_axisCalibrated = true;
+  }
+
+  /// Expands the calibration range to include @a value and maps it to 0..1023.
+  uint16_t updateCalibratedAxis(uint8_t i, uint8_t value) {
+    if (value < m_axisMin[i]) {
+      m_axisMin[i] = value;
+    } else if (value > m_axisMax[i]) {
+      m_axisMax[i] = value;
+    }
+    return map(value, m_axisMin[i], m_axisMax[i], 0, 1023);
+  }
 
   /// Reads a 13-byte TMDC packet from the joystick.
   ///
@@ -269,12 +319,17 @@ private:
     }
 
     // Analog axes: scale 8-bit device values (0-255) to the adapter's 0-1023 range.
+    // Attack Throttle axes are auto-calibrated (see initAttackThrottleCalibration).
     uint8_t axisIdx = 0;
     for (uint8_t i = 0; i < numAxes; i++) {
       if (m_deviceType == DeviceType::AttackThrottle && i == 3) {
         continue; // byte 4 encodes the AttackThrottle HAT switch, not a joystick axis
       }
-      m_state.axes[axisIdx++] = (uint16_t)data[BYTE_A[i]] * 4;
+      if (m_deviceType == DeviceType::AttackThrottle && m_axisCalibrated) {
+        m_state.axes[axisIdx++] = updateCalibratedAxis(i, data[BYTE_A[i]]);
+      } else {
+        m_state.axes[axisIdx++] = (uint16_t)data[BYTE_A[i]] * 4;
+      }
     }
 
     // HAT switch
@@ -289,16 +344,19 @@ private:
         m_state.hat = hatXYtoHid(x, y);
       } else if (m_deviceType == DeviceType::AttackThrottle) {
         // HAT encoded as an analog value in axis byte a[3] (packet byte 4).
-        // Five positions spaced ~25 counts apart starting at 141.
-        // Index: 0=center, 1=right, 2=up, 3=left, 4=down
-        static constexpr int8_t HAT_X[5] = {0, 1, 0, -1, 0};
-        static constexpr int8_t HAT_Y[5] = {0, 0, -1, 0, 1};
+        // Hardware captures (PR #16): positions at about 0, 25, 50, 75, 100,
+        // with margins for the resistor dividers in the Top Gun stick.
         const uint8_t raw = data[BYTE_A[3]];
-        if (raw >= 141) {
-          const uint8_t idx = (raw - 141) / 25;
-          if (idx < 5) {
-            m_state.hat = hatXYtoHid(HAT_X[idx], HAT_Y[idx]);
-          }
+        if (raw < 10) {
+          m_state.hat = hatXYtoHid(0, -1); // up
+        } else if (raw < 35) {
+          m_state.hat = hatXYtoHid(1, 0); // right
+        } else if (raw < 60) {
+          m_state.hat = hatXYtoHid(0, 1); // down
+        } else if (raw < 85) {
+          m_state.hat = hatXYtoHid(-1, 0); // left
+        } else {
+          m_state.hat = hatXYtoHid(0, 0); // centre (~100)
         }
       }
     }
