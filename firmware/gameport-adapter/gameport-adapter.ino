@@ -25,6 +25,7 @@
 #include "Sidewinder.h"
 #include "TMDC.h"
 #include "ThrustMaster.h"
+#include "ThrustmasterAttackThrottle.h"
 
 static Joystick *createJoystick() {
 
