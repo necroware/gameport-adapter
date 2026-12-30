@@ -35,7 +35,9 @@
 ///
 /// Attack Throttle specifics (axis auto-calibration and hat thresholds)
 /// are based on hardware captures by dferyance in PR #16, which
-/// reverse-engineered the protocol with a logic analyzer.
+/// reverse-engineered the protocol with a logic analyzer. The former
+/// ThrustmasterAttackThrottle.h was unified into this generic TMDC driver,
+/// so the Attack Throttle is handled here instead of as a separate class.
 class TMDC : public Joystick {
 public:
   bool init() override {
