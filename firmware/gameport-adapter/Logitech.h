@@ -26,8 +26,14 @@ public:
   bool init() override {
     enableDigitalMode();
     if (!readMetaData()) {
+      log("init: metadata read FAILED");
       return false;
     }
+    log("meta: name=%s id=%d pkgSize=%d axes10=%d axes8=%d btn=%d secBtn=%d hat=%d secHats=%d hatDirs=%d",
+        m_metaData.deviceName, m_metaData.deviceID, m_metaData.packageSize,
+        m_metaData.num10bitAxes, m_metaData.num8bitAxes, m_metaData.numPrimaryButtons,
+        m_metaData.numSecondaryButtons, m_metaData.hasHat, m_metaData.numSecondaryHats,
+        m_metaData.numHatDirections);
 
     // Create joystick description
     m_description.name = m_metaData.deviceName;
@@ -80,16 +86,18 @@ public:
     // read too fast. Following delay will ensure, that after the
     // last read at least 5ms passed to ensure, that the joystick
     // cooled down again.
-    delayMicroseconds(5000);
+    delayMicroseconds(4000);
 
     const auto packet = readPacket();
 
-    if (packet.size != m_metaData.packageSize) {
+    if (packet.size < m_metaData.packageSize) {
+      log("update: size mismatch, expected %d got %d", m_metaData.packageSize, packet.size);
       return false;
     }
 
     const auto packetID = getBits(packet, 0, 4) | getBits(packet, 4, 4) << 4;
     if (packetID != m_metaData.deviceID) {
+      log("update: ID mismatch, expected %d got %d", m_metaData.deviceID, packetID);
       return false;
     }
 
@@ -205,7 +213,11 @@ private:
     } else if (value > m_limits[axis].max) {
       m_limits[axis].max = value;
     }
-    return map(value, m_limits[axis].min, m_limits[axis].max, 0, 1023);
+    auto mapped = map(value, m_limits[axis].min, m_limits[axis].max, 0, 1023);
+    if (axis == 2) {
+      mapped = 1023 - mapped; // invert Z axis (WingMan Interceptor)
+    }
+    return mapped;
   }
 
   uint8_t mapHatValue(uint16_t value) const {
@@ -234,6 +246,7 @@ private:
   }
 
   DigitalOutput<GamePort<3>::pin> m_trigger;
+  // WingMan Interceptor carries ADI data on gameport pins 10/14 (not 2/7)
   DigitalInput<GamePort<2>::pin, true> m_data0;
   DigitalInput<GamePort<7>::pin, true> m_data1;
   MetaData m_metaData;
@@ -263,7 +276,8 @@ private:
   }
 
   Packet readPacket() const {
-    static constexpr auto TIMEOUT = 32u;
+    // Interceptor needs a longer timeout than other ADI devices (see issue #29)
+    static constexpr auto TIMEOUT = 100u;
     auto timeout = TIMEOUT;
     auto first = true;
     Packet packet;
@@ -322,8 +336,13 @@ private:
 
     const auto packet = readPacket();
 
+    if (packet.size == 0) {
+      log("init: empty metadata packet - no response from joystick");
+      return false;
+    }
+
     const auto metaSize = getBits(packet, 0, 10);
-    if (metaSize != packet.size) {
+    if (metaSize < 20 || metaSize > packet.size) {
       log("Meta data package size mismatch, expected %d but got %d", packet.size, metaSize);
       return false;
     }

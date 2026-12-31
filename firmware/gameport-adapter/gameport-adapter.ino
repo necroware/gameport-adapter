@@ -27,41 +27,9 @@
 #include "ThrustMaster.h"
 
 static Joystick *createJoystick() {
-
-  const auto sw1 = DigitalInput<14, true>{};
-  const auto sw2 = DigitalInput<15, true>{};
-  const auto sw3 = DigitalInput<20, true>{};
-  const auto sw4 = DigitalInput<21, true>{};
-
-  // Give some time to setup the input
-  delay(1);
-
-  const auto sw = !sw4 << 3 | !sw3 << 2 | !sw2 << 1 | !sw1;
-
-  switch (sw) {
-    case 0b0001:
-      return new GenericJoystick<2, 4>;
-    case 0b0010:
-      return new GenericJoystick<3, 4>;
-    case 0b0011:
-      return new GenericJoystick<4, 4>;
-    case 0b0100:
-      return new CHFlightstickPro;
-    case 0b0101:
-      return new ThrustMaster;
-    case 0b0110:
-      return new CHF16CombatStick;
-    case 0b0111:
-      return new Sidewinder;
-    case 0b1000:
-      return new GrIP;
-    case 0b1001:
-      return new Logitech;
-    case 0b1010:
-      return new TMDC;
-    default:
-      return new GenericJoystick<2, 2>;
-  }
+  // Hardcoded for Logitech WingMan Interceptor (ADI protocol).
+  // No DIP switches wired, so skip switch detection (equivalent to SW=1001).
+  return new Logitech;
 }
 
 void setup() {
